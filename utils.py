@@ -19,13 +19,12 @@ def run_command(command):
     return result.stdout.strip()
 
 
-def smb_wrapper(remote_ip: str, smb_share: str, username: str, password: str):
+def smb_wrapper(remote_ip: str, smb_share: str, username: str, password: str, is_share=True):
     def decorator(func):
 
         @wraps(func)
         def wrapper(*args, **kwargs):
 
-            drive_letter = "Z:"
             unc_path = fr"\\{remote_ip}\{smb_share}"
 
             try:
@@ -33,18 +32,18 @@ def smb_wrapper(remote_ip: str, smb_share: str, username: str, password: str):
 
                 # Cleanup previous mapping
                 subprocess.run(
-                    f'net use {drive_letter} /delete /y',
+                    f'net use {unc_path} /delete /y',
                     shell=True,
                     capture_output=True
                 )
 
                 # Connect SMB share
                 print(run_command(
-                    f'net use {drive_letter} "{unc_path}" '
+                    f'net use {unc_path} '
                     f'/user:{username} "{password}"'
                 ))
 
-                remote_path = Path(f"{drive_letter}\\")
+                remote_path = Path(unc_path)
 
                 print(f"Connected to {remote_path}")
 
@@ -55,7 +54,7 @@ def smb_wrapper(remote_ip: str, smb_share: str, username: str, password: str):
                 print("Disconnecting SMB share...")
 
                 subprocess.run(
-                    f'net use {drive_letter} /delete /y',
+                    f'net use {unc_path} /delete /y',
                     shell=True,
                     capture_output=True
                 )

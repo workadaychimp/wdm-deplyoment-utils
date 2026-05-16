@@ -10,18 +10,25 @@ import shutil
 
 def upload_driver_installer(remote_path: Path):
     with open(Path("to_upload/install_driver.cmd"), "r") as to_upload_file:
-        with NamedTemporaryFile("w") as temp:
-            temp.write(Template(to_upload_file.read()).render(
-                {"DRIVER_NAME": Config.DRIVER_NAME, "DRIVER_PATH": remote_path / f"{Config.DRIVER_NAME}.sys"}))
-            shutil.copy2(temp.name, remote_path / Config.REMOTE_DRIVER_INSTALLER_NAME)
+        try:
+            with NamedTemporaryFile(delete=False) as temp:
+                temp.write(Template(to_upload_file.read()).render(
+                    {"DRIVER_NAME": Config.DRIVER_NAME,
+                     "DRIVER_PATH": remote_path / Config.TARGET_SMB_DIR / f"{Config.DRIVER_NAME}.sys"}).encode())
+                temp.flush()
+            shutil.copy2(temp.name, remote_path / Config.TARGET_SMB_DIR / Config.REMOTE_DRIVER_INSTALLER_NAME)
+        finally:
+            Path(temp.name).unlink()
 
 
 def remote_install_schtask():
-    with open(Path("to_upload/schtask.xml"), "r") as to_upload_file:
-        with NamedTemporaryFile("w") as temp:
-            temp.write(Template(to_upload_file.read()).render(
-                {"SCHTASK_NAME": "sch_installer",
-                 "INSTALL_DRIVER_PATH": fr"\\localhost\{Config.DRIVER_NAME}\{Config.TARGET_SMB_DIR}\{Config.REMOTE_DRIVER_INSTALLER_NAME}"}))
+    with Path("to_upload/schtask.xml").open("r", encoding="utf-16-le") as to_upload_file:
+        try:
+            with NamedTemporaryFile(delete=False) as temp:
+                temp.write(Template(to_upload_file.read()).render(
+                    {"SCHTASK_NAME": "sch_installer",
+                     "INSTALL_DRIVER_PATH": fr"\\localhost\{Config.TARGET_SMB_TREE}\{Config.TARGET_SMB_DIR}\{Config.REMOTE_DRIVER_INSTALLER_NAME}"}).encode(
+                    encoding="utf-16-le"))
             cmd = [
                 "schtasks",
                 "/Create",
@@ -33,19 +40,23 @@ def remote_install_schtask():
                 "/F"
             ]
             print(run_command(cmd))
+        finally:
+            Path(temp.name).unlink()
 
 
-@smb_wrapper(Config.DST_IP, Config.TARGET_SMB_DIR, Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD)
+@smb_wrapper(Config.DST_IP, Config.TARGET_SMB_TREE, Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD)
 def upload_driver(remote_path: Path):
     source = Config.BUILD_DIR / Path(f"{Config.DRIVER_NAME}.sys")
     target = remote_path / Config.TARGET_SMB_DIR / Path(f"{Config.DRIVER_NAME}.sys")
     shutil.copy2(source, target)
 
 
-@smb_wrapper(Config.DST_IP, "ipc$", Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD)
+@smb_wrapper(Config.DST_IP, "ipc$", Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD, is_share=False)
 def stop_driver(_):
-    print(run_command(fr"sc \\{Config.DST_IP} stop {Config.DRIVER_NAME}"))
-
+    try:
+        print(run_command(fr"sc \\{Config.DST_IP} stop {Config.DRIVER_NAME}"))
+    except:
+        pass
 
 def run_driver_reinstall():
     cmd = [
@@ -59,7 +70,7 @@ def run_driver_reinstall():
     print(run_command(cmd))
 
 
-@smb_wrapper(Config.DST_IP, Config.TARGET_SMB_DIR, Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD)
+@smb_wrapper(Config.DST_IP, Config.TARGET_SMB_TREE, Config.REMOTE_USERNAME, Config.REMOTE_PASSWORD)
 def setup(remote_path: Path):
     Path.mkdir(remote_path / Config.TARGET_SMB_DIR, exist_ok=True)
 
